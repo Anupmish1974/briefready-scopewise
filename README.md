@@ -2,7 +2,7 @@
 
 Paste a vague project request and get a traceable draft brief: Confirmed, Unclear and Missing, with quotes, a checklist and client questions.
 
-**Live demo:** add your GitHub Pages link here
+**Live demo:** https://anupmish1974.github.io/briefready-scopewise/
 
 ## Features
 - Three labels, with exact quotes and character positions
