@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>BriefReady</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><h1>BriefReady</h1><p>Turn a vague project request into a brief you can trace. Nothing is guessed, and your text stays in this browser.</p></header>
+<main>
+<section class="card">
+  <label for="req"><h2>1. Paste the client's request</h2></label>
+  <textarea id="req" rows="6" maxlength="5000" placeholder="Example: Build a modern website quickly"></textarea>
+  <p class="hint"><span id="count">0</span>/5000 characters. English works best.</p>
+  <div class="row">
+    <button id="go" class="primary">Review request</button>
+    <button data-sample="0">Sample: vague</button>
+    <button data-sample="1">Sample: conflicting</button>
+    <button data-sample="2">Sample: detailed</button>
+    <button id="reset">Reset</button>
+  </div>
+  <p id="msg" role="alert"></p>
+</section>
+<div id="out" hidden>
+  <div class="cols">
+    <section class="card">
+      <h2>2. Original wording</h2>
+      <p class="hint">Select an item to highlight where it came from.</p>
+      <div id="source" aria-live="polite"></div>
+      <div id="conflicts"></div>
+    </section>
+    <section class="card">
+      <h2>3. Review</h2>
+      <div class="row" id="filters"></div>
+      <ul id="items"></ul>
+    </section>
+  </div>
+  <section class="card">
+    <h2>4. Editable brief and checklist</h2>
+    <p id="edited" class="flag" hidden>Edited by you. Edits are not client-confirmed.</p>
+    <textarea id="brief" rows="18" aria-label="Brief"></textarea>
+    <div class="row"><button id="copyBrief" class="primary">Copy brief</button><button id="download">Download .txt</button></div>
+  </section>
+  <section class="card">
+    <h2>5. Questions for the client</h2>
+    <ol id="why"></ol>
+    <label for="qs">Message to send (editable)</label>
+    <textarea id="qs" rows="10"></textarea>
+    <div class="row"><button id="copyQs" class="primary">Copy questions</button></div>
+  </section>
+</div>
+</main>
+<footer>Rule-based, no AI model at run time. It can miss context, so check every item. Not legal advice or a contract.</footer>
+<script src="engine.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
