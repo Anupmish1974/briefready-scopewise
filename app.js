@@ -1,104 +1,191 @@
 (function () {
   'use strict';
-  const B = window.BriefReady;
-  const $ = id => document.getElementById(id);
-  const el = (tag, text, cls) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; };
+  const B = window.BriefReady, $ = id => document.getElementById(id);
+  const KEY = 'briefready.v3';
   const SAMPLES = [
-    'Hi, we need a modern website for our fitness studio quickly. It should look clean and work well on mobile. We want class schedules, trainer profiles and booking for trial sessions. Maybe a blog if possible. Do not add online payments. Launch next month.',
-    'We need a one page website only. Please also make a separate About page. Add online payments, but no payments in the first version. Launch on 10 January. The final deadline is 25 January.',
-    'Build a 4 page website with a contact form and a photo gallery. No login needed. We will provide all text and photos. Budget is ₹25,000. Launch by 15 February 2027.'
+    'Need a modern website quickly, maybe a blog. Launch next month.',
+    'We need a one page website with a separate about page. Budget is 20000 rupees, no wait, 50000 rupees. Launch on 5 March. Actually launch on 10 April. Do not add payments, but we need a cart.',
+    'Mujhe ek simple website chahiye jaldi, 5 pages ka. Payment nahi chahiye, shayad blog baad me. Budget 25 hazaar hai. Photos aur logo hum denge. 15 tareekh tak chahiye.',
+    'मुझे एक अच्छी वेबसाइट चाहिए, ३ पेज की। ब्लॉग नहीं चाहिए। बजट ५० हजार है। अगले महीने तक चाहिए।'
   ];
-  let result = null, filter = 'All';
+  let state = null, history = [], selected = null, filter = 'All', briefDirty = false, qsDirty = false, lang = 'en', msgTimer = null;
 
-  function highlight(spans) {
-    const box = $('source'), src = result.source;
-    box.textContent = '';
-    let at = 0;
-    for (const s of [...spans].sort((a, b) => a.start - b.start)) {
-      if (s.end <= at) continue;
-      const start = Math.max(s.start, at);
-      box.append(src.slice(at, start), el('mark', src.slice(start, s.end)));
-      at = s.end;
-    }
-    box.append(src.slice(at));
-    const m = box.querySelector('mark');
-    if (m) m.scrollIntoView({ block: 'nearest' });
+  const say = (t, bad) => { const m = $('msg'); m.textContent = t || ''; m.className = bad ? 'bad' : ''; clearTimeout(msgTimer); if (t && !bad) msgTimer = setTimeout(() => { m.textContent = ''; }, 6000); };
+  const store = { get() { try { return localStorage.getItem(KEY); } catch (e) { return null; } }, set(v) { try { localStorage.setItem(KEY, v); return true; } catch (e) { return false; } }, del() { try { localStorage.removeItem(KEY); } catch (e) { /* ignore */ } } };
+  function save() {
+    if (!state) return;
+    if (!$('persist').checked) { store.del(); return; }
+    store.set(JSON.stringify({ v: 3, state, lang, briefText: briefDirty ? $('brief').value : null, qsText: qsDirty ? $('qs').value : null, persist: true }));
+  }
+  function load() {
+    const raw = store.get();
+    if (!raw) return false;
+    try {
+      const d = JSON.parse(raw);
+      if (d.v !== 3 || !d.state || !Array.isArray(d.state.messages) || !Array.isArray(d.state.items)) throw new Error('bad');
+      state = B.finalize(d.state); lang = d.lang === 'hi' ? 'hi' : 'en';
+      $('lang').value = lang; $('req').value = state.messages[0]; $('count').textContent = state.messages[0].length;
+      render(true);
+      if (d.briefText != null) { $('brief').value = d.briefText; briefDirty = true; $('edited').hidden = false; }
+      if (d.qsText != null) { $('qs').value = d.qsText; qsDirty = true; }
+      return true;
+    } catch (e) { store.del(); return false; }
+  }
+  function commit(next, keepHistory) {
+    if (state && !keepHistory) { history.push(JSON.stringify(state)); if (history.length > 20) history.shift(); }
+    state = next; render(); save();
+  }
+  $('undo').addEventListener('click', () => {
+    if (!history.length) return;
+    state = JSON.parse(history.pop()); render(); save(); say('Undone.');
+  });
+
+  function el(tag, props, kids) {
+    const e = document.createElement(tag);
+    if (props) for (const k in props) { if (k === 'text') e.textContent = props[k]; else if (k === 'class') e.className = props[k]; else e.setAttribute(k, props[k]); }
+    (kids || []).forEach(k => e.appendChild(k));
+    return e;
   }
 
-  function select(button, spans) {
-    document.querySelectorAll('.item,.conflict').forEach(b => b.setAttribute('aria-pressed', String(b === button)));
-    highlight(spans);
+  function renderSource() {
+    const box = $('source'); box.textContent = '';
+    state.messages.forEach((txt, m) => {
+      const marks = [];
+      if (selected) (state.items.find(i => i.id === selected) || { spans: [] }).spans.forEach(s => { if (s.msg === m) marks.push(s); });
+      const conf = $('conflicts').dataset.sel;
+      if (conf) state.conflicts.filter(c => c.key + '|' + c.text === conf).forEach(c => c.spans.forEach(s => { if (s.msg === m) marks.push(s); }));
+      marks.sort((a, b) => a.start - b.start);
+      const d = el('div', { class: 'msgbox' });
+      d.appendChild(el('strong', { text: m === 0 ? 'Request' : 'Reply ' + m })); d.appendChild(document.createElement('br'));
+      let pos = 0;
+      marks.forEach(s => { if (s.start < pos) return; d.appendChild(document.createTextNode(txt.slice(pos, s.start))); d.appendChild(el('mark', { class: m === 0 ? 'req' : 'rep', text: txt.slice(s.start, s.end) })); pos = s.end; });
+      d.appendChild(document.createTextNode(txt.slice(pos)));
+      box.appendChild(d);
+    });
+    if (state.truncated) box.appendChild(el('p', { class: 'flag', text: 'The request was longer than 5000 characters and was cut.' }));
   }
-
+  function renderConflicts() {
+    const box = $('conflicts'); box.textContent = '';
+    const vis = B.visibleConflicts(state);
+    if (box.dataset.sel && !vis.some(c => c.key + '|' + c.text === box.dataset.sel)) delete box.dataset.sel;
+    vis.forEach(c => {
+      const id = c.key + '|' + c.text;
+      const b = el('button', { class: 'conflict', 'aria-pressed': String(box.dataset.sel === id), text: 'Conflict: ' + c.text });
+      b.addEventListener('click', () => { if (box.dataset.sel === id) delete box.dataset.sel; else box.dataset.sel = id; selected = null; renderSource(); renderConflicts(); renderItems(); });
+      box.appendChild(b);
+    });
+  }
+  function itemForm(it) {
+    const d = el('details', { class: 'edit' }, [el('summary', { text: 'Correct this item' })]);
+    const label = el('input', { value: it.label, maxlength: '120', 'aria-label': 'Label' });
+    label.value = it.label;
+    const status = el('select', { 'aria-label': 'Status' });
+    B.STATUSES.forEach(s => { const o = el('option', { text: s }); if (s === it.status) o.selected = true; status.appendChild(o); });
+    const quote = el('input', { placeholder: 'Quote from the messages (needed to confirm or rule out)', 'aria-label': 'Quote' });
+    if (it.spans[0]) quote.value = it.spans[0].quote;
+    const apply = el('button', { text: 'Apply' }), del = el('button', { text: 'Remove' });
+    apply.addEventListener('click', () => {
+      let s = state, ok = true, err = '';
+      const q = quote.value;
+      if (label.value.trim() !== it.label) { const r = B.editItem(s, it.id, { label: label.value }); if (!r.ok) { ok = false; err = r.error; } else s = r.state; }
+      if (ok && (status.value !== it.status || (q.trim() && (!it.spans[0] || it.spans[0].quote !== q)))) {
+        const r = status.value !== it.status ? B.setStatus(s, it.id, status.value, q) : B.editItem(s, it.id, { quote: q });
+        if (!r.ok) { ok = false; err = r.error; } else s = r.state;
+      }
+      if (!ok) { say(({ 'quote-required': 'Add a quote from the messages to confirm, rule out, or mark this unclear.', 'quote-not-found': 'That quote is not in the request or replies. Copy it exactly.', 'label-required': 'The label cannot be empty.' })[err] || 'Could not apply.', true); return; }
+      if (s !== state) { commit(s); say('Item updated.'); }
+    });
+    del.addEventListener('click', () => { const r = B.removeItem(state, it.id); if (r.ok) { if (selected === it.id) selected = null; commit(r.state); say('Item removed. Undo is available.'); } });
+    d.appendChild(el('div', { class: 'form' }, [el('label', { text: 'Label ' }, [label]), el('label', { text: 'Status ' }, [status]), el('label', { text: 'Quote ' }, [quote]), el('div', { class: 'row' }, [apply, del])]));
+    return d;
+  }
   function renderItems() {
-    const list = $('items'); list.textContent = '';
-    for (const it of result.items.filter(i => filter === 'All' || i.status === filter)) {
-      const b = el('button', '', 'item ' + it.status);
-      b.type = 'button'; b.setAttribute('aria-pressed', 'false');
-      b.append(el('strong', it.status + ' · ' + it.label), el('small', it.category + '. ' + it.note));
-      for (const q of [...new Set(it.spans.map(s => s.quote))]) b.append(el('small', 'Quote: “' + q + '”'));
-      b.onclick = () => select(b, it.spans);
-      const li = el('li'); li.append(b); list.append(li);
-    }
+    const ul = $('items'); ul.textContent = '';
     const f = $('filters'); f.textContent = '';
-    for (const name of ['All', 'Confirmed', 'Unclear', 'Missing']) {
-      const n = name === 'All' ? result.items.length : result.items.filter(i => i.status === name).length;
-      const b = el('button', name + ' (' + n + ')'); b.type = 'button';
-      b.setAttribute('aria-pressed', String(filter === name));
-      b.onclick = () => { filter = name; highlight([]); renderItems(); };
-      f.append(b);
-    }
+    ['All'].concat(B.STATUSES).forEach(s => {
+      const n = s === 'All' ? state.items.length : state.items.filter(i => i.status === s).length;
+      const b = el('button', { 'aria-pressed': String(filter === s), text: s + ' (' + n + ')' });
+      b.addEventListener('click', () => { filter = s; renderItems(); }); f.appendChild(b);
+    });
+    const shown = state.items.filter(i => filter === 'All' || i.status === filter);
+    if (!shown.length) ul.appendChild(el('li', { class: 'hint', text: 'No items in this group.' }));
+    shown.forEach(it => {
+      const quote = it.spans.length ? ' "' + it.spans[0].quote + '"' + (it.spans.length > 1 ? ' +' + (it.spans.length - 1) : '') : '';
+      const b = el('button', { class: 'item ' + it.status.split(' ')[0], 'aria-pressed': String(selected === it.id) });
+      b.appendChild(el('strong', { text: it.status + ' · ' + it.label }));
+      if (it.edited) b.appendChild(el('span', { class: 'tag', text: it.origin === 'user' ? 'added by you' : 'edited by you' }));
+      if (it.origin === 'reply') b.appendChild(el('span', { class: 'tag', text: 'from reply' }));
+      b.appendChild(el('small', { text: it.note + quote }));
+      b.addEventListener('click', () => { selected = selected === it.id ? null : it.id; $('conflicts').dataset.sel = ''; delete $('conflicts').dataset.sel; renderSource(); renderItems(); renderConflicts(); });
+      ul.appendChild(el('li', { class: 'item-wrap' }, [b, itemForm(it)]));
+    });
+  }
+  function renderChanges() {
+    const ul = $('changes'); ul.textContent = '';
+    state.log.slice().reverse().forEach(l => l.changes.forEach(c => {
+      const li = el('li', { class: c.kind === 'conflict' ? 'conflict' : '' });
+      li.appendChild(el('strong', { text: 'Reply ' + l.reply + ' · ' + ({ answered: 'Answered', decided: 'Decided', conflict: 'Conflict', new: 'New' })[c.kind] + ': ' + c.label }));
+      li.appendChild(document.createElement('br'));
+      li.appendChild(document.createTextNode((c.from || 'new') + ' → ' + c.to + (c.requestSpans[0] ? '. Request: "' + c.requestSpans[0].quote + '"' : '') + (c.replySpans[0] ? '. Reply: "' + c.replySpans[0].quote + '"' : '')));
+      ul.appendChild(li);
+    }));
+    if (!ul.children.length) ul.appendChild(el('li', { class: 'hint', text: 'No replies merged yet.' }));
+  }
+  function renderOutputs(force) {
+    if (!briefDirty || force) { $('brief').value = B.buildBrief(state); briefDirty = false; $('edited').hidden = true; }
+    const ql = B.questionList(state, lang), why = $('why'); why.textContent = '';
+    if (!ql.length) why.appendChild(el('li', { class: 'hint', text: lang === 'hi' ? 'कोई सवाल बाकी नहीं।' : 'No open questions.' }));
+    ql.forEach(q => why.appendChild(el('li', { text: q.text + ' (' + (lang === 'hi' ? { High: 'उच्च', Medium: 'मध्यम', Low: 'कम' }[B.PRIORITY[q.priority]] : B.PRIORITY[q.priority]) + ' · ' + q.blocks + ') ' + q.why })));
+    if (!qsDirty || force) { $('qs').value = B.questionText(state, lang); qsDirty = false; }
+  }
+  function render(skipSave) {
+    $('out').hidden = false; $('undo').disabled = !history.length;
+    renderConflicts(); renderSource(); renderItems(); renderChanges(); renderOutputs(false);
+    if (!skipSave) save();
   }
 
-  function run() {
-    const text = $('req').value;
-    if (!text.trim()) { $('msg').textContent = 'Paste a request first.'; $('out').hidden = true; return; }
-    if (result && !$('edited').hidden && !confirm('Replace your edited brief and questions?')) return;
-    $('msg').textContent = '';
-    result = B.analyze(text); filter = 'All';
-    $('out').hidden = false; $('edited').hidden = true;
-    highlight([]); renderItems();
-    const c = $('conflicts'); c.textContent = '';
-    for (const x of result.conflicts) {
-      const b = el('button', 'Conflict: ' + x.text, 'conflict'); b.type = 'button';
-      b.setAttribute('aria-pressed', 'false'); b.onclick = () => select(b, x.spans); c.append(b);
-    }
-    $('brief').value = B.buildBrief(result);
-    $('qs').value = result.questions.length ? B.questionText(result) : 'No open question was detected. Please still confirm this brief is correct.';
-    const why = $('why'); why.textContent = '';
-    for (const q of result.questions) {
-      const li = el('li', q.text);
-      li.append(el('small', B.PRIORITY[q.priority] + ' priority · Blocks: ' + q.blocks + ' · Why: ' + q.why));
-      why.append(li);
-    }
-    $('out').scrollIntoView();
+  function run(text) {
+    if (!text.trim()) { say('Paste a request first.', true); return; }
+    const S = B.analyze(text);
+    lang = S.lang; $('lang').value = lang; selected = null; delete $('conflicts').dataset.sel; briefDirty = false; qsDirty = false;
+    commit(S);
+    say(S.truncated ? 'Only the first 5000 characters were used.' : 'Review ready.', S.truncated);
   }
-
-  function clearOutput() { result = null; $('out').hidden = true; $('edited').hidden = true; }
-
-  async function copy(id, button) {
-    const box = $(id);
-    let text = box.value;
-    if (id === 'brief' && !$('edited').hidden) text += '\n\nNote: this draft was edited by the preparer and is not yet client-confirmed.';
-    const label = button.textContent;
-    try { await navigator.clipboard.writeText(text); button.textContent = 'Copied'; }
-    catch (e) { box.select(); button.textContent = 'Press Ctrl+C or long-press to copy'; }
-    setTimeout(() => { button.textContent = label; }, 2000);
+  $('go').addEventListener('click', () => run($('req').value));
+  document.querySelectorAll('[data-sample]').forEach(b => b.addEventListener('click', () => { $('req').value = SAMPLES[+b.dataset.sample]; $('count').textContent = $('req').value.length; run($('req').value); }));
+  $('req').addEventListener('input', () => { $('count').textContent = $('req').value.length; });
+  $('merge').addEventListener('click', () => {
+    if (!state) { say('Review a request first.', true); return; }
+    const r = B.mergeReply(state, $('reply').value);
+    if (!r.ok) { say(r.error === 'duplicate' ? 'This reply is already merged.' : 'Paste the client reply first.', true); return; }
+    $('reply').value = ''; commit(r.state); say(r.changes.length ? r.changes.length + ' change(s) from the reply.' : 'Reply added. Nothing in it matched an open item.');
+  });
+  $('addBtn').addEventListener('click', () => {
+    if (!state) { say('Review a request first.', true); return; }
+    const r = B.addItem(state, { label: $('addLabel').value, status: $('addStatus').value, quote: $('addQuote').value });
+    if (!r.ok) { say(({ 'label-required': 'Give the item a label.', 'quote-required': 'Add a quote from the messages for this status.', 'quote-not-found': 'That quote is not in the request or replies. Copy it exactly.' })[r.error] || 'Could not add.', true); return; }
+    $('addLabel').value = ''; $('addQuote').value = ''; commit(r.state); say('Item added.');
+  });
+  $('brief').addEventListener('input', () => { briefDirty = true; $('edited').hidden = false; save(); });
+  $('qs').addEventListener('input', () => { qsDirty = true; save(); });
+  $('regenBrief').addEventListener('click', () => { if (state) { renderOutputs(true); save(); say('Brief regenerated from the review.'); } });
+  $('regenQs').addEventListener('click', () => { if (state) { qsDirty = false; renderOutputs(true); save(); } });
+  $('lang').addEventListener('change', () => { lang = $('lang').value; if (state) { qsDirty = false; renderOutputs(false); save(); } });
+  $('persist').addEventListener('change', () => { if ($('persist').checked) save(); else { store.del(); say('Saved data cleared from this browser.'); } });
+  function copy(id) {
+    const t = $(id).value, done = () => say('Copied.');
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(done, fb); else fb();
+    function fb() { $(id).select(); try { document.execCommand('copy'); done(); } catch (e) { say('Copy failed. Select the text and copy it yourself.', true); } }
   }
-
-  $('go').onclick = run;
-  $('reset').onclick = () => { $('req').value = ''; $('count').textContent = '0'; $('msg').textContent = ''; clearOutput(); };
-  $('req').oninput = () => {
-    $('count').textContent = $('req').value.length;
-    if (result) $('msg').textContent = $('req').value === result.source ? '' : 'The request changed. Select "Review request" to update the results below.';
-  };
-  document.querySelectorAll('[data-sample]').forEach(b => { b.onclick = () => { $('req').value = SAMPLES[b.dataset.sample]; $('count').textContent = $('req').value.length; run(); }; });
-  $('brief').oninput = $('qs').oninput = () => { $('edited').hidden = false; };
-  $('copyBrief').onclick = e => copy('brief', e.target);
-  $('copyQs').onclick = e => copy('qs', e.target);
-  $('download').onclick = () => {
-    const a = el('a');
-    a.href = URL.createObjectURL(new Blob([$('brief').value + ($('edited').hidden ? '' : '\n\nNote: edited by the preparer, not yet client-confirmed.')], { type: 'text/plain' }));
-    a.download = 'BriefReady-brief.txt'; a.click(); URL.revokeObjectURL(a.href);
-  };
+  $('copyBrief').addEventListener('click', () => copy('brief'));
+  $('copyQs').addEventListener('click', () => copy('qs'));
+  $('download').addEventListener('click', () => {
+    const url = URL.createObjectURL(new Blob([$('brief').value], { type: 'text/plain;charset=utf-8' }));
+    const a = el('a', { href: url, download: 'project-brief.txt' }); document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+  $('reset').addEventListener('click', () => {
+    state = null; history = []; selected = null; briefDirty = qsDirty = false; filter = 'All'; store.del();
+    $('req').value = ''; $('reply').value = ''; $('count').textContent = '0'; $('out').hidden = true; $('undo').disabled = true; say('Everything cleared, including saved data.');
+  });
+  load();
 })();

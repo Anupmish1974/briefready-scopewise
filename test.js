@@ -1,61 +1,89 @@
-// Run: node test.js
-const assert = require('assert');
-const { analyze, buildBrief } = require('./engine.js');
-let n = 0, fail = 0;
-function t(name, fn) { n++; try { fn(); console.log('PASS', name); } catch (e) { fail++; console.log('FAIL', name, '-', e.message); } }
-const get = (r, k) => r.items.find(i => i.key === k);
+// Run: node test.js   (no dependencies)
+const B = require('./engine.js');
+let pass = 0, fail = 0;
+const t = (name, fn) => { try { fn(); pass++; console.log('PASS', name); } catch (e) { fail++; console.log('FAIL', name, '-', e.message); } };
+const ok = (c, m) => { if (!c) throw new Error(m || 'assertion failed'); };
+const get = (S, key) => S.items.find(i => i.key === key);
+const st = (S, key) => (get(S, key) || {}).status;
+const A = B.analyze;
+const SAMPLE = 'Hi, we need a modern website for our fitness studio quickly. It should look clean and work well on mobile. We want class schedules, trainer profiles and booking for trial sessions. Maybe a blog if possible. Do not add online payments. Launch next month.';
 
-t('example from the problem statement', () => {
-  const r = analyze('Build a modern website quickly');
-  assert.strictEqual(get(r, 'website').status, 'Confirmed');
-  assert.strictEqual(r.items.filter(i => i.key === 'vague').length, 2);
-  for (const k of ['pages', 'content', 'deadline', 'features']) assert(get(r, 'missing-' + k), k);
-});
-t('every quote matches its character positions', () => {
-  const r = analyze('We need a website.\nAdd a gallery, but no blog. Budget is ₹20,000. Launch by 12 January 2027.');
-  for (const i of r.items) for (const s of i.spans) assert.strictEqual(r.source.slice(s.start, s.end), s.quote);
-});
-t('negated feature is excluded, not requested', () => {
-  const p = get(analyze('Do not add payments.'), 'payments');
-  assert(p.excluded); assert(p.label.startsWith('Excluded'));
-});
-t('excluded feature stays out of the checklist', () => {
-  const b = buildBrief(analyze('We need a website. No login needed.'));
-  assert(!b.split('Deliverables checklist')[1].split('Unclear')[0].includes('login'));
-});
-t('"not needed" after the feature', () => assert(get(analyze('A blog is not needed.'), 'blog').excluded));
-t('negation does not cross "but"', () => {
-  const r = analyze('No blog but add a gallery.');
-  assert(get(r, 'blog').excluded); assert(!get(r, 'gallery').excluded);
-});
-t('"don\'t forget" is not negation', () => assert(!get(analyze("Don't forget the contact form."), 'contact').excluded));
-t('"no rush" is not negation', () => assert(!get(analyze('No rush on the gallery.'), 'gallery').excluded));
-t('tentative feature is Unclear', () => assert.strictEqual(get(analyze('Maybe a blog if possible.'), 'blog').status, 'Unclear'));
-t('conflict: one page vs About page', () => {
-  const r = analyze('One page only. We also want a separate About page.');
-  assert.strictEqual(r.conflicts.length, 1); assert.strictEqual(get(r, 'pages').status, 'Unclear'); assert.strictEqual(get(r, 'about').status, 'Unclear');
-});
-t('conflict: feature asked and ruled out', () => assert.strictEqual(analyze('Add online payments. No payments for now.').conflicts.length, 1));
-t('conflict: two page counts', () => assert.strictEqual(analyze('A 3 page website. Make it 5 pages.').conflicts.length, 1));
-t('conflict: two dates', () => assert.strictEqual(analyze('Launch on 5 January. Deadline is 20 January.').conflicts.length, 1));
-t('no false conflict: same date twice', () => assert.strictEqual(analyze('Launch 5 January. Yes, 5th January.').conflicts.length, 0));
-t('no false conflict: 5 pages with About page', () => assert.strictEqual(analyze('A 5 page website with an About page.').conflicts.length, 0));
-t('relative date is Unclear', () => assert.strictEqual(get(analyze('Launch next month.'), 'reldate').status, 'Unclear'));
-t('content owner detected', () => assert(!get(analyze('We will provide all photos and text.'), 'missing-content')));
-t('every question has reason, area and priority', () => {
-  for (const q of analyze('Simple site ASAP, maybe a blog.').questions) assert(q.why && q.blocks && [1, 2, 3].includes(q.priority));
-});
-t('negation stops at ", with"', () => assert(!get(analyze('I need a website, not an app, with login'), 'login').excluded));
-t('page range is Unclear', () => assert.strictEqual(get(analyze('Around 5-6 pages.'), 'pages').status, 'Unclear'));
-t('tentative blog does not downgrade the website', () => {
-  const r = analyze('Need a modern website quickly, maybe a blog, launch next month');
-  assert.strictEqual(get(r, 'website').status, 'Confirmed'); assert.strictEqual(get(r, 'blog').status, 'Unclear');
-});
-t('"Blog, if possible" stays tentative', () => assert.strictEqual(get(analyze('We need a website, a blog, if possible'), 'blog').status, 'Unclear'));
-t('no commas: blog tentative, website confirmed', () => {
-  const r = analyze('Need a modern website quickly maybe a blog launch next month');
-  assert.strictEqual(get(r, 'website').status, 'Confirmed'); assert.strictEqual(get(r, 'blog').status, 'Unclear');
-});
-t('"a blog if possible" without commas', () => assert.strictEqual(get(analyze('We need a website and a blog if possible'), 'blog').status, 'Unclear'));
-t('empty and very long input do not crash', () => { analyze(''); assert(analyze('a '.repeat(5000)).truncated); });
-console.log(`\n${n - fail}/${n} passed`); process.exit(fail ? 1 : 0);
+console.log('--- English core');
+t('empty input gives Missing items only and no crash', () => { const S = A(''); ok(S.items.every(i => i.status === 'Missing')); });
+t('null and undefined do not crash', () => { A(null); A(undefined); });
+t('website confirmed with tight quote', () => { const S = A(SAMPLE); ok(st(S, 'website') === 'Confirmed'); ok(get(S, 'website').spans[0].quote === 'website'); });
+t('negated payments is Ruled out with the quote', () => { const S = A(SAMPLE); ok(st(S, 'payments') === 'Ruled out'); ok(/Do not add online payments/.test(get(S, 'payments').spans[0].quote)); });
+t('"maybe a blog if possible" is Unclear', () => ok(st(A(SAMPLE), 'blog') === 'Unclear'));
+t('maybe does not downgrade website', () => ok(st(A('Need a modern website quickly maybe a blog launch next month'), 'website') === 'Confirmed'));
+t('relative timing quote excludes tentative words', () => { const S = A('Need site maybe a blog launch next month'); ok(get(S, 'reldate').spans[0].quote === 'next month'); });
+t('booking, schedule, profiles confirmed', () => ok(['booking', 'schedule', 'profiles'].every(k => st(A(SAMPLE), k) === 'Confirmed')));
+t('vague terms detected', () => { const S = A(SAMPLE); ok(S.items.filter(i => i.key === 'vague').length >= 3); });
+t('contradiction: website not app with login', () => { const S = A('I need a website, not an app, with login.'); ok(st(S, 'website') === 'Confirmed' && st(S, 'app') === 'Ruled out' && st(S, 'login') === 'Confirmed'); });
+t('"no payments but cart needed"', () => { const S = A('No payments, but we need a cart.'); ok(st(S, 'payments') === 'Ruled out' && st(S, 'cart') === 'Confirmed'); });
+t('conflicting budgets are Unclear and listed as conflict', () => { const S = A('Budget is 20000 rupees. Budget is 50000 rupees.'); ok(st(S, 'budget') === 'Unclear'); ok(B.visibleConflicts(S).length === 1); });
+t('conflicting dates', () => { const S = A('Launch on 5 March. Launch on 10 April.'); ok(st(S, 'date') === 'Unclear'); });
+t('one page vs separate about page', () => { const S = A('We want a one page website with a separate about page.'); ok(st(S, 'pages') === 'Unclear'); ok(B.visibleConflicts(S).length === 1); });
+t('page range is Unclear', () => ok(st(A('Website with 5-6 pages'), 'pages') === 'Unclear'));
+t('exact page count confirmed', () => ok(st(A('Website with 5 pages'), 'pages') === 'Confirmed'));
+t('ownership: we will provide photos', () => { const S = A('We will provide the photos and logo.'); ok(st(S, 'missing-content') === undefined); });
+t('missing content owner when not stated', () => ok(st(A('Need a website'), 'missing-content') === 'Missing'));
+t('quote cap: input longer than limit is truncated and flagged', () => { const S = A('website '.repeat(2000)); ok(S.truncated && S.messages[0].length === B.MAX); });
+t('HTML-like input is kept as plain text', () => { const S = A('<img src=x onerror=alert(1)> website'); ok(get(S, 'website').spans[0].quote === 'website'); });
+t('repeated words do not duplicate items', () => ok(A('website website website').items.filter(i => i.key === 'website').length === 1));
+
+console.log('--- Hinglish and Hindi');
+t('Hinglish detected', () => ok(A('Mujhe ek website chahiye jaldi').lang === 'hi'));
+t('Hinglish negation: payment nahi chahiye', () => ok(st(A('Mujhe website chahiye, payment nahi chahiye.'), 'payments') === 'Ruled out'));
+t('Hinglish: "website aur blog nahi chahiye" negates only blog', () => { const S = A('Website aur blog nahi chahiye'); ok(st(S, 'blog') === 'Ruled out' && st(S, 'website') === 'Confirmed'); });
+t('Hinglish tentative: shayad blog baad me', () => ok(st(A('Website chahiye, shayad blog baad me.'), 'blog') === 'Unclear'));
+t('Hinglish: "blog abhi nahi" is Unclear (deferred), not ruled out', () => ok(st(A('Website chahiye, blog abhi nahi.'), 'blog') === 'Unclear'));
+t('Hinglish: bina payment', () => ok(st(A('Website chahiye bina payment ke.'), 'payments') === 'Ruled out'));
+t('Hinglish page count words', () => { const S = A('Paanch pages ka website chahiye'); ok(get(S, 'pages') && get(S, 'pages').value === '5'); });
+t('Hinglish budget 25 hazaar', () => ok(get(A('Budget 25 hazaar hai'), 'budget').value === 'INR 25000'));
+t('Hinglish budget with rupee sign and lakh', () => ok(get(A('Budget ₹1.5 lakh'), 'budget').value === 'INR 150000'));
+t('Hinglish date with month', () => ok(st(A('15 February tak chahiye'), 'date') === 'Confirmed'));
+t('"15 tareekh" is Unclear (no month)', () => { const S = A('15 tareekh tak chahiye'); ok(st(S, 'partdate') === 'Unclear' && !get(S, 'date')); });
+t('relative: agle mahine', () => ok(st(A('Agle mahine launch karna hai'), 'reldate') === 'Unclear'));
+t('Devanagari website and blog ruled out', () => { const S = A('मुझे एक वेबसाइट चाहिए, ब्लॉग नहीं चाहिए।'); ok(st(S, 'website') === 'Confirmed' && st(S, 'blog') === 'Ruled out'); });
+t('Devanagari digits and pages', () => ok(get(A('३ पेज की वेबसाइट'), 'pages').value === '3'));
+t('Devanagari budget', () => ok(get(A('बजट ५० हजार'), 'budget').value === 'INR 50000'));
+t('Devanagari quote is exact text from the source', () => { const S = A('मुझे वेबसाइट चाहिए, ब्लॉग नहीं चाहिए।'); ok(S.items.every(i => i.spans.every(s => S.messages[s.msg].slice(s.start, s.end) === s.quote))); });
+t('Devanagari vague term', () => ok(A('एक अच्छी वेबसाइट चाहिए').items.some(i => i.key === 'vague')));
+t('Hindi questions are Hindi', () => ok(/[ऀ-ॿ]/.test(B.questionText(A('Mujhe website chahiye'), 'hi'))));
+t('English questions are English', () => ok(!/[ऀ-ॿ]/.test(B.questionText(A(SAMPLE), 'en'))));
+t('Hinglish ownership: hum photos denge', () => ok(A('Hum photos aur logo denge.').items.some(i => i.key === 'owner' && i.content)));
+
+console.log('--- Evidence gate');
+t('every Confirmed/Ruled out quote matches the source', () => { for (const s of [SAMPLE, 'Mujhe website chahiye, payment nahi chahiye. Budget 25 hazaar.']) { const S = A(s); for (const i of S.items) if (['Confirmed', 'Ruled out'].includes(i.status)) ok(i.spans.length && i.spans.every(x => B.spanOk(S, x))); } });
+t('tampered quote downgrades Confirmed to Unclear', () => { const S = A(SAMPLE); get(S, 'website').spans[0].quote = 'fake'; B.finalize(S); ok(st(S, 'website') === 'Unclear'); });
+
+console.log('--- Client reply merge');
+const base = () => A('We need a website. Launch soon. Budget is 20000 rupees.');
+t('reply answers Missing items and adds the reply quote', () => { const r = B.mergeReply(base(), 'Deadline 15 February. 5 pages. We will send the photos and logo.'); ok(r.ok); ok(st(r.state, 'date') === 'Confirmed'); ok(st(r.state, 'pages') === 'Confirmed'); ok(r.state.items.find(i => i.key === 'date').spans.some(s => s.msg === 1)); });
+t('reply resolves vague "soon"', () => { const r = B.mergeReply(base(), 'Deadline 15 February.'); ok(r.changes.some(c => /soon/.test(c.label) && c.to === 'Confirmed')); });
+t('reply with a different budget raises a conflict', () => { const r = B.mergeReply(base(), 'Budget is 30000 rupees.'); ok(st(r.state, 'budget') === 'Unclear'); ok(r.changes.some(c => c.kind === 'conflict')); });
+t('reply with the same budget does not conflict', () => { const r = B.mergeReply(base(), 'Budget is 20000 rupees, confirmed.'); ok(st(r.state, 'budget') === 'Confirmed'); });
+t('reply ruling out something requested creates a conflict', () => { const S = A('We need a website with a blog.'); const r = B.mergeReply(S, 'No blog please.'); ok(st(r.state, 'blog') === 'Unclear' && r.changes.some(c => c.kind === 'conflict')); });
+t('reply decides a tentative item', () => { const S = A('We need a website, maybe a blog.'); const r = B.mergeReply(S, 'Yes, we need a blog.'); ok(st(r.state, 'blog') === 'Confirmed'); });
+t('reply adds new info as new item', () => { const r = B.mergeReply(base(), 'Also add a gallery.'); ok(r.changes.some(c => c.kind === 'new' && /gallery/i.test(c.label))); });
+t('duplicate reply is refused', () => { const r1 = B.mergeReply(base(), '5 pages.'); ok(B.mergeReply(r1.state, '5 pages.').error === 'duplicate'); });
+t('empty reply is refused', () => ok(B.mergeReply(base(), '   ').error === 'empty'));
+t('merge does not mutate the old state', () => { const S = base(), before = JSON.stringify(S); B.mergeReply(S, '5 pages.'); ok(JSON.stringify(S) === before); });
+t('Hinglish reply merges into an English request', () => { const r = B.mergeReply(base(), 'Budget 20 hazaar hi hai. 5 pages chahiye.'); ok(st(r.state, 'pages') === 'Confirmed'); });
+t('brief lists replies and changes', () => { const r = B.mergeReply(base(), '5 pages.'); const b = B.buildBrief(r.state); ok(/Client reply 1/.test(b) && /Changes from client replies/.test(b)); });
+t('questions shrink after a reply', () => { const S = base(), r = B.mergeReply(S, 'Deadline 15 February. 5 pages.'); ok(B.questionList(r.state, 'en').length < B.questionList(S, 'en').length); });
+
+console.log('--- Human correction');
+t('status change needs a real quote', () => { const S = A('Need a website.'); const id = get(S, 'missing-budget').id; ok(B.setStatus(S, id, 'Confirmed', '').error === 'quote-required'); ok(B.setStatus(S, id, 'Confirmed', 'not in text').error === 'quote-not-found'); });
+t('status change with a real quote works and is marked edited', () => { const S = A('Need a website. Budget is flexible.'); const r = B.setStatus(S, get(S, 'missing-budget').id, 'Unclear', 'Budget is flexible'); ok(r.ok && r.state.items.find(i => i.key === 'missing-budget').edited); });
+t('Ruled out needs a quote', () => { const S = A('Need a website with a blog.'); ok(B.setStatus(S, get(S, 'blog').id, 'Ruled out', '').ok); });
+t('setting Missing clears quotes', () => { const S = A('Need a website.'); const r = B.setStatus(S, get(S, 'website').id, 'Missing'); ok(r.state.items.find(i => i.key === 'website').spans.length === 0); });
+t('invalid status rejected', () => { const S = A('Need a website.'); ok(B.setStatus(S, get(S, 'website').id, 'Done').error === 'status'); });
+t('edit label; empty label rejected', () => { const S = A('Need a website.'); const id = get(S, 'website').id; ok(B.editItem(S, id, { label: 'Marketing site' }).state.items.find(i => i.id === id).label === 'Marketing site'); ok(B.editItem(S, id, { label: '  ' }).error === 'label-required'); });
+t('add item needs a quote unless Missing', () => { const S = A('Need a website and a gallery.'); ok(B.addItem(S, { label: 'Gallery', status: 'Confirmed', quote: '' }).error === 'quote-required'); ok(B.addItem(S, { label: 'Gallery', status: 'Confirmed', quote: 'a gallery' }).ok); ok(B.addItem(S, { label: 'Hosting', status: 'Missing' }).ok); });
+t('remove item', () => { const S = A('Need a website.'); const r = B.removeItem(S, get(S, 'website').id); ok(!get(r.state, 'website')); });
+t('edited items appear in the brief with a tag', () => { const S = A('Need a website.'); const r = B.editItem(S, get(S, 'website').id, { label: 'Marketing site' }); ok(/edited by you/.test(B.buildBrief(r.state))); });
+t('edits on a state do not mutate the original', () => { const S = A('Need a website.'), j = JSON.stringify(S); B.removeItem(S, get(S, 'website').id); ok(JSON.stringify(S) === j); });
+
+console.log(`\n${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);

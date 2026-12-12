@@ -8,26 +8,29 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header><h1>BriefReady</h1><p>Turn a vague project request into a brief you can trace. Nothing is guessed, and your text stays in this browser.</p></header>
+<header><h1>BriefReady</h1><p>Turn a vague project request into a brief you can trace. English, Hinglish and Hindi. Nothing is guessed. No server, no AI model.</p></header>
 <main>
 <section class="card">
   <label for="req"><h2>1. Paste the client's request</h2></label>
-  <textarea id="req" rows="6" maxlength="5000" placeholder="Example: Build a modern website quickly"></textarea>
-  <p class="hint"><span id="count">0</span>/5000 characters. English works best.</p>
+  <textarea id="req" rows="6" maxlength="5000" placeholder="Example: Need a modern website quickly. / Mujhe ek simple website chahiye, payment nahi chahiye. / मुझे एक वेबसाइट चाहिए।"></textarea>
+  <p class="hint"><span id="count">0</span>/5000 characters.</p>
   <div class="row">
     <button id="go" class="primary">Review request</button>
     <button data-sample="0">Sample: vague</button>
     <button data-sample="1">Sample: conflicting</button>
-    <button data-sample="2">Sample: detailed</button>
-    <button id="reset">Reset</button>
+    <button data-sample="2">Sample: Hinglish</button>
+    <button data-sample="3">Sample: Hindi</button>
+    <button id="undo" disabled>Undo</button>
+    <button id="reset">Reset all</button>
   </div>
-  <p id="msg" role="alert"></p>
+  <label class="check"><input type="checkbox" id="persist" checked> Save my work in this browser (stays on this device only)</label>
+  <p id="msg" role="status" aria-live="polite"></p>
 </section>
 <div id="out" hidden>
   <div class="cols">
     <section class="card">
       <h2>2. Original wording</h2>
-      <p class="hint">Select an item to highlight where it came from.</p>
+      <p class="hint">Select an item to highlight where it came from. Replies appear below the request.</p>
       <div id="source" aria-live="polite"></div>
       <div id="conflicts"></div>
     </section>
@@ -35,20 +38,37 @@
       <h2>3. Review</h2>
       <div class="row" id="filters"></div>
       <ul id="items"></ul>
+      <details class="add"><summary>Add an item</summary>
+        <div class="form">
+          <label>Label <input id="addLabel" maxlength="120"></label>
+          <label>Status <select id="addStatus"><option>Confirmed</option><option>Unclear</option><option>Missing</option><option>Ruled out</option></select></label>
+          <label>Quote from the client (must appear in the messages) <input id="addQuote"></label>
+          <button id="addBtn">Add item</button>
+        </div>
+      </details>
     </section>
   </div>
   <section class="card">
-    <h2>4. Editable brief and checklist</h2>
-    <p id="edited" class="flag" hidden>Edited by you. Edits are not client-confirmed.</p>
-    <textarea id="brief" rows="18" aria-label="Brief"></textarea>
-    <div class="row"><button id="copyBrief" class="primary">Copy brief</button><button id="download">Download .txt</button></div>
+    <h2>4. Client reply</h2>
+    <p class="hint">Paste the client's answer. It updates the review, and every change shows the old and new quote.</p>
+    <label for="reply" class="sr">Client reply</label>
+    <textarea id="reply" rows="4" maxlength="5000" placeholder="Paste the reply here"></textarea>
+    <div class="row"><button id="merge" class="primary">Merge reply</button></div>
+    <ul id="changes"></ul>
   </section>
   <section class="card">
-    <h2>5. Questions for the client</h2>
+    <h2>5. Editable brief and checklist</h2>
+    <p id="edited" class="flag" hidden>You edited this text. Auto-update is paused. Edits are not client-confirmed.</p>
+    <textarea id="brief" rows="18" aria-label="Brief"></textarea>
+    <div class="row"><button id="copyBrief" class="primary">Copy brief</button><button id="download">Download .txt</button><button id="regenBrief">Regenerate from review</button></div>
+  </section>
+  <section class="card">
+    <h2>6. Questions for the client</h2>
+    <div class="row"><label>Language <select id="lang"><option value="en">English</option><option value="hi">हिंदी</option></select></label></div>
     <ol id="why"></ol>
     <label for="qs">Message to send (editable)</label>
     <textarea id="qs" rows="10"></textarea>
-    <div class="row"><button id="copyQs" class="primary">Copy questions</button></div>
+    <div class="row"><button id="copyQs" class="primary">Copy questions</button><button id="regenQs">Regenerate</button></div>
   </section>
 </div>
 </main>
