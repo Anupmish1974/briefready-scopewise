@@ -10,7 +10,7 @@
   ];
   let state = null, history = [], selected = null, filter = 'All', briefDirty = false, qsDirty = false, lang = 'en', msgTimer = null;
 
-  const say = (t, bad) => { const m = $('msg'); m.textContent = t || ''; m.className = bad ? 'bad' : ''; clearTimeout(msgTimer); if (t && !bad) msgTimer = setTimeout(() => { m.textContent = ''; }, 6000); };
+  const say = (t, bad) => { const m = $('msg'); m.textContent = t || ''; m.className = bad ? 'toast bad' : 'toast'; clearTimeout(msgTimer); if (t && !bad) msgTimer = setTimeout(() => { m.textContent = ''; }, 6000); };
   const store = { get() { try { return localStorage.getItem(KEY); } catch (e) { return null; } }, set(v) { try { localStorage.setItem(KEY, v); return true; } catch (e) { return false; } }, del() { try { localStorage.removeItem(KEY); } catch (e) { /* ignore */ } } };
   function save() {
     if (!state) return;
@@ -35,10 +35,12 @@
     if (state && !keepHistory) { history.push(JSON.stringify(state)); if (history.length > 20) history.shift(); }
     state = next; render(); save();
   }
-  $('undo').addEventListener('click', () => {
-    if (!history.length) return;
+  function undo() {
+    if (!history.length) { say('Nothing to undo.', true); return; }
     state = JSON.parse(history.pop()); render(); save(); say('Undone.');
-  });
+  }
+  $('undo').addEventListener('click', undo);
+  $('undo2').addEventListener('click', undo);
 
   function el(tag, props, kids) {
     const e = document.createElement(tag);
@@ -93,7 +95,7 @@
         if (!r.ok) { ok = false; err = r.error; } else s = r.state;
       }
       if (!ok) { say(({ 'quote-required': 'Add a quote from the messages to confirm, rule out, or mark this unclear.', 'quote-not-found': 'That quote is not in the request or replies. Copy it exactly.', 'label-required': 'The label cannot be empty.' })[err] || 'Could not apply.', true); return; }
-      if (s !== state) { commit(s); say('Item updated.'); }
+      if (s !== state) { commit(s); say('Item updated. Use Undo to reverse it.'); } else say('No change to apply. Edit the label, status or quote first.', true);
     });
     del.addEventListener('click', () => { const r = B.removeItem(state, it.id); if (r.ok) { if (selected === it.id) selected = null; commit(r.state); say('Item removed. Undo is available.'); } });
     d.appendChild(el('div', { class: 'form' }, [el('label', { text: 'Label ' }, [label]), el('label', { text: 'Status ' }, [status]), el('label', { text: 'Quote ' }, [quote]), el('div', { class: 'row' }, [apply, del])]));
@@ -139,7 +141,7 @@
     if (!qsDirty || force) { $('qs').value = B.questionText(state, lang); qsDirty = false; }
   }
   function render(skipSave) {
-    $('out').hidden = false; $('undo').disabled = !history.length;
+    $('out').hidden = false; $('undo').disabled = $('undo2').disabled = !history.length;
     renderConflicts(); renderSource(); renderItems(); renderChanges(); renderOutputs(false);
     if (!skipSave) save();
   }
@@ -185,7 +187,7 @@
   });
   $('reset').addEventListener('click', () => {
     state = null; history = []; selected = null; briefDirty = qsDirty = false; filter = 'All'; store.del();
-    $('req').value = ''; $('reply').value = ''; $('count').textContent = '0'; $('out').hidden = true; $('undo').disabled = true; say('Everything cleared, including saved data.');
+    $('req').value = ''; $('reply').value = ''; $('count').textContent = '0'; $('out').hidden = true; $('undo').disabled = $('undo2').disabled = true; say('Everything cleared, including saved data.');
   });
   load();
 })();

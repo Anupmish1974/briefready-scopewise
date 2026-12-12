@@ -24,7 +24,7 @@
     <button id="reset">Reset all</button>
   </div>
   <label class="check"><input type="checkbox" id="persist" checked> Save my work in this browser (stays on this device only)</label>
-  <p id="msg" role="status" aria-live="polite"></p>
+  <p id="msg" role="status" aria-live="polite" class="toast"></p>
 </section>
 <div id="out" hidden>
   <div class="cols">
@@ -37,6 +37,7 @@
     <section class="card">
       <h2>3. Review</h2>
       <div class="row" id="filters"></div>
+      <div class="row"><button id="undo2" disabled>Undo last change</button></div>
       <ul id="items"></ul>
       <details class="add"><summary>Add an item</summary>
         <div class="form">

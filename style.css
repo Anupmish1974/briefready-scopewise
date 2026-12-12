@@ -36,3 +36,5 @@ mark.req{background:#ffe9a8}mark.rep{background:#c9ecd5}
 .msgbox{border-left:3px solid var(--line);padding-left:8px;margin:6px 0;white-space:pre-wrap;overflow-wrap:anywhere}
 #changes li{list-style:none;border-left:4px solid #1c7c43;padding:6px 8px;margin:6px 0;background:#f7faf8;overflow-wrap:anywhere}
 #changes li.conflict{border-left-color:#b3261e;background:#fdf3f2}
+.toast{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);max-width:90vw;background:#17202b;color:#fff;padding:10px 14px;border-radius:8px;z-index:20;margin:0}.toast:empty{display:none}.toast.bad{background:#8c1d18}
+#msg.toast{color:#fff}
