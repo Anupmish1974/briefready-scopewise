@@ -414,6 +414,7 @@
       if (a.key !== 'vague' && a.key !== 'owner' && S.items.some(i => i.key === a.key && i.resolvedBy !== idx)) continue;
       if (a.key === 'owner' && S.items.some(i => i.key === 'owner' && i.spans.some(s => s.msg === idx))) continue;
       const it = Object.assign({}, a, { id: newId(), spans: remap(a.spans), origin: 'reply', resolvedBy: idx });
+      it.note = it.note.replace('the request', 'reply ' + idx);
       S.items.push(it);
       changes.push({ kind: 'new', itemId: it.id, label: it.label, from: '', to: it.status, requestSpans: [], replySpans: it.spans });
     }
@@ -530,7 +531,8 @@
     for (const it of S.items) {
       if (it.status === 'Missing') {
         const m = MQ[it.key.slice(8)];
-        if (m && !(it.key === 'missing-deadline' && conflictKeys.has('date'))) push(m[L][0], m[L][1], m[L][2], m[L][3], it.id);
+        const dateAsked = S.items.some(x => x.status === 'Unclear' && (x.key === 'reldate' || x.key === 'partdate' || x.key === 'date'));
+        if (m && !(it.key === 'missing-deadline' && (conflictKeys.has('date') || dateAsked))) push(m[L][0], m[L][1], m[L][2], m[L][3], it.id);
       } else if (it.status === 'Unclear' && !conflictKeys.has(it.key)) {
         const quote = firstQuote(it);
         if (it.key === 'vague') {
@@ -538,6 +540,7 @@
           const tail = L ? (time ? 'कृपया तारीख़ बताइए।' : qty ? 'कृपया ठीक-ठीक बताइए क्या शामिल है।' : 'कृपया कोई उदाहरण या नापने लायक लक्ष्य बताइए।')
             : (time ? 'Please give a date.' : qty ? 'Please list exactly what is included.' : 'Please share an example or a measurable target.');
           push((L ? 'आपके "' + it.term + '" से क्या मतलब है? ' : 'What do you mean by "' + it.term + '"? ') + tail, time ? 'Schedule' : qty ? 'Scope' : 'Acceptance', time ? 1 : 2, L ? 'यह शब्द अलग-अलग तरह से समझा जा सकता है।' : it.note, it.id);
+        } else if (it.key === 'partdate' && S.items.some(x => x.key === 'reldate' && x.status === 'Unclear')) { /* one date question is enough */
         } else if (it.key === 'reldate' || it.key === 'partdate') push(L ? 'आपने "' + quote + '" लिखा है। यह ठीक कौन सी तारीख़ है?' : 'You mentioned "' + quote + '". Which calendar date is that?', 'Schedule', 1, L ? 'ऐसे समय को लोग अलग-अलग तरह से समझते हैं।' : 'Relative timing can be read differently.', it.id);
         else if (it.key === 'pages') push(L ? 'आपने "' + quote + '" लिखा है। ठीक कितने पेज चाहिए?' : 'You wrote "' + quote + '". Exactly how many pages do you want?', 'Scope', 1, L ? 'इससे काम की मात्रा तय होती है।' : 'It decides how much work there is.', it.id);
         else if (it.note.startsWith('Conflicts with the one-page')) { /* covered by the page conflict */ }
